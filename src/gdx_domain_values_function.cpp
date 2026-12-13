@@ -461,7 +461,7 @@ void DomainValuesFunction(ClientContext &, TableFunctionInput &input, DataChunk 
 	auto &local = input.local_state->Cast<DomainValuesLocalState>();
 
 	if (!state.cached_values || local.current_index >= state.cached_values->size()) {
-		output.SetCardinality(0);
+		output.SetChildCardinality(0);
 		return;
 	}
 
@@ -475,7 +475,7 @@ void DomainValuesFunction(ClientContext &, TableFunctionInput &input, DataChunk 
 	}
 
 	local.current_index += count;
-	output.SetCardinality(count);
+	output.SetChildCardinality(count);
 }
 
 } // namespace

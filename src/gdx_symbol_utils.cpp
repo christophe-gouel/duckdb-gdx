@@ -127,6 +127,15 @@ void BuildGDXSymbolsSchema(std::vector<LogicalType> &return_types, std::vector<s
 	names.emplace_back("domain_labels");
 }
 
+vector<Identifier> ToIdentifiers(const std::vector<std::string> &names) {
+	vector<Identifier> identifiers;
+	identifiers.reserve(names.size());
+	for (const auto &name : names) {
+		identifiers.emplace_back(name);
+	}
+	return identifiers;
+}
+
 std::string SymbolTypeToString(int symbol_type) {
 	if (symbol_type >= 0 && symbol_type < GMS_DT_MAX) {
 		const auto *text = gmsGdxTypeText[symbol_type];

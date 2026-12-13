@@ -49,11 +49,7 @@ unique_ptr<FunctionData> GDXSymbolsBind(ClientContext &context, TableFunctionBin
 
 	std::vector<std::string> column_names;
 	BuildGDXSymbolsSchema(return_types, column_names);
-	names.clear();
-	names.reserve(column_names.size());
-	for (const auto &column_name : column_names) {
-		names.emplace_back(column_name);
-	}
+	names = ToIdentifiers(column_names);
 	bind_data->metadata = GDXMetadataCache::Get().GetOrLoad(context, bind_data->file_or_url);
 	return std::move(bind_data);
 }
@@ -73,7 +69,7 @@ void GDXSymbolsFunction(ClientContext &, TableFunctionInput &input, DataChunk &o
 	const auto &symbols = bind.metadata->symbols;
 
 	if (local.offset >= symbols.size()) {
-		output.SetCardinality(0);
+		output.SetChildCardinality(0);
 		return;
 	}
 
@@ -118,7 +114,7 @@ void GDXSymbolsFunction(ClientContext &, TableFunctionInput &input, DataChunk &o
 		}
 	}
 
-	output.SetCardinality(count);
+	output.SetChildCardinality(count);
 	local.offset += count;
 }
 

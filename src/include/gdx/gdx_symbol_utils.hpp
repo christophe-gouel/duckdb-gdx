@@ -1,6 +1,7 @@
 #pragma once
 
 #include "duckdb.hpp"
+#include "duckdb/common/identifier.hpp"
 
 #include <string>
 #include <vector>
@@ -26,6 +27,9 @@ void BuildReadGDXSchema(const std::vector<std::string> &domain_labels, int symbo
 
 //! Builds the output schema for the gdx_symbols table function.
 void BuildGDXSymbolsSchema(std::vector<duckdb::LogicalType> &return_types, std::vector<std::string> &names);
+
+//! Converts column names to the identifiers expected by DuckDB table function binds.
+duckdb::vector<duckdb::Identifier> ToIdentifiers(const std::vector<std::string> &names);
 
 //! Maps a raw GDX symbol type constant (GMS_DT_*) to a friendly name.
 std::string SymbolTypeToString(int symbol_type);

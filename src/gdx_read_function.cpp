@@ -782,11 +782,7 @@ unique_ptr<FunctionData> ReadGDXBind(ClientContext &context, TableFunctionBindIn
 
 	BuildReadGDXSchema(bind_data->domain_labels, bind_data->symbol_type, bind_data->value_columns, return_types,
 	                   bind_data->column_names);
-	names.clear();
-	names.reserve(bind_data->column_names.size());
-	for (const auto &column_name : bind_data->column_names) {
-		names.emplace_back(column_name);
-	}
+	names = ToIdentifiers(bind_data->column_names);
 	bind_data->domain_column_count = bind_data->domain_labels.size();
 	bind_data->metadata_column_count = bind_data->dimension > 1 ? 2 : 0;
 	bind_data->metadata_column_offset = bind_data->domain_column_count;
@@ -979,7 +975,7 @@ void ReadGDXFunction(ClientContext &, TableFunctionInput &input, DataChunk &outp
 	auto &state = input.global_state->Cast<ReadGDXGlobalState>();
 
 	if (state.data_exhausted) {
-		output.SetCardinality(0);
+		output.SetChildCardinality(0);
 		return;
 	}
 
@@ -1121,12 +1117,12 @@ void ReadGDXFunction(ClientContext &, TableFunctionInput &input, DataChunk &outp
 		state.data_exhausted = true;
 		state.FinishReading(true);
 		state.CloseHandle(true);
-		output.SetCardinality(0);
+		output.SetChildCardinality(0);
 		return;
 	}
 
 	state.rows_read += produced;
-	output.SetCardinality(produced);
+	output.SetChildCardinality(produced);
 
 	if (state.data_exhausted) {
 		state.FinishReading(true);
