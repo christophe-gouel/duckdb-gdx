@@ -66,21 +66,32 @@ include extension-ci-tools/makefiles/duckdb_extension.Makefile
 # thousands of third-party library files.
 FORMAT_DIRS=src test/sql test/unit test/integration/python/tests
 
-# Use uv if available (manages deps via pyproject.toml), otherwise fall back to
-# python3 directly (CI installs deps via pip3 before calling make format-check).
-FORMAT_CMD=$(if $(shell which uv 2>/dev/null),uv run,python3)
+# Delegate to DuckDB's own format targets, as the upstream extension-ci-tools targets do. They run
+# format.py from a dedicated venv with the pinned formatters (black 24, cmake-format, clang-format 11.0.1).
+# Since DuckDB v2.0, format.py puts its interpreter's directory first on PATH, so running it with the
+# system python3 (as CI does) picks the system clang-format (e.g. 14 on Ubuntu) and fails the version check.
+# The venv is kept in this repo's (ignored) .cache/ rather than inside the duckdb submodule.
+FORMAT_VENV_DIR=$(PROJ_DIR).cache/format-venv
+# Python used to create that venv: cmake-format 0.6.13 crashes on Python >= 3.15, so prefer an older
+# interpreter found by uv when available (only used when the venv does not exist yet).
+FORMAT_VENV_PYTHON ?= $(or $(shell uv python find '>=3.10,<3.15' 2>/dev/null),python3)
+FORMAT_ARGS=T="--workdir $(PROJ_DIR) --directories $(FORMAT_DIRS)" FORMAT_VENV="$(FORMAT_VENV_DIR)" \
+	PYTHON="$(FORMAT_VENV_PYTHON)"
 
 format-check:
-	$(FORMAT_CMD) duckdb/scripts/format.py --all --check --directories $(FORMAT_DIRS)
+	$(MAKE) -C duckdb format-check $(FORMAT_ARGS)
 
 format:
-	$(FORMAT_CMD) duckdb/scripts/format.py --all --fix --noconfirm --directories $(FORMAT_DIRS)
+	$(MAKE) -C duckdb format-fix $(FORMAT_ARGS)
 
 format-fix:
-	$(FORMAT_CMD) duckdb/scripts/format.py --all --fix --noconfirm --directories $(FORMAT_DIRS)
+	$(MAKE) -C duckdb format-fix $(FORMAT_ARGS)
 
 format-main:
-	$(FORMAT_CMD) duckdb/scripts/format.py main --fix --noconfirm --directories $(FORMAT_DIRS)
+	$(MAKE) -C duckdb format-main $(FORMAT_ARGS)
+
+# Used to run Python helper scripts: uv if available, otherwise python3
+FORMAT_CMD=$(if $(shell which uv 2>/dev/null),uv run,python3)
 
 wasm_pre_build_step:
 	@if [ -n "$(EMSDK)" ] && [ ! -f "$(EMSDK)/upstream/emscripten/cache/sysroot/include/zlib.h" ]; then \
