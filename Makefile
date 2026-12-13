@@ -35,6 +35,11 @@ EXT_CONFIG=${PROJ_DIR}extension_config.cmake
 # 3. _HAS_STD_BYTE=0 (Windows only): C++17 introduces std::byte which conflicts with
 #    the Windows SDK's 'typedef unsigned char byte' in rpcndr.h, causing C2872 ambiguous
 #    symbol errors. This disables std::byte in MSVC's standard library headers.
+#    It is passed through CMAKE_CXX_FLAGS_INIT, not CMAKE_CXX_FLAGS: setting CMAKE_CXX_FLAGS
+#    replaces CMake's MSVC defaults (/DWIN32 /D_WINDOWS /GR /EHsc), whereas CMake appends
+#    them to CMAKE_CXX_FLAGS_INIT. Without /EHsc, MSVC compiles C++ exception handling
+#    without unwind semantics (warning C4530) and Catch2 in DuckDB's unittest disables
+#    exceptions, which since DuckDB v2.0 makes `unittest --list-tests` terminate on Windows.
 EXT_FLAGS=-DCMAKE_CXX_STANDARD=17
 ifeq ($(shell uname -s),Linux)
 EXT_FLAGS += -DCMAKE_EXE_LINKER_FLAGS="-Wl,--allow-multiple-definition" -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--allow-multiple-definition"
@@ -42,7 +47,7 @@ endif
 # C++17 introduces std::byte which conflicts with Windows SDK's 'typedef unsigned char byte'
 # in rpcndr.h. Disable std::byte on MSVC to resolve the ambiguous symbol error.
 ifeq ($(OS),Windows_NT)
-EXT_FLAGS += -DCMAKE_CXX_FLAGS="-D_HAS_STD_BYTE=0"
+EXT_FLAGS += -DCMAKE_CXX_FLAGS_INIT="-D_HAS_STD_BYTE=0"
 endif
 
 # Since DuckDB v2.0, the build no longer derives its version from `git describe`: unless DUCKDB_VERSION
