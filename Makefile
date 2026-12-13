@@ -55,14 +55,9 @@ endif
 # extension cannot be loaded by released DuckDB clients (CLI, Python, ...). CI sets DUCKDB_VERSION from
 # the workflow's duckdb_version; for local builds, default it to the release tag the duckdb submodule
 # is checked out at (empty, hence a dev build, if it is not at a tag).
-# Simply expanded (:=) so that `git describe` runs once, not on every expansion of the exported variable.
-ifeq ($(origin DUCKDB_VERSION),undefined)
-DUCKDB_VERSION := $(shell git -C duckdb describe --tags --exact-match --match 'v*.*.*' 2>/dev/null)
-endif
-ifeq ($(strip $(DUCKDB_VERSION)$(OVERRIDE_GIT_DESCRIBE)),)
-$(warning DUCKDB_VERSION is empty (duckdb submodule not at a release tag): building a dev build that released DuckDB clients cannot load)
-endif
-export DUCKDB_VERSION
+# Resolve the default when recipes run, so a preceding set_duckdb_version in the same
+# invocation can change the checkout before the build reads its version.
+export DUCKDB_VERSION ?= $(shell git -C duckdb describe --tags --exact-match --match 'v*.*.*' 2>/dev/null)
 
 # Only collect SQL logic tests from test/sql. The default (test/) makes the DuckDB test runner pick up
 # any file ending in .test, e.g. pytest's legacy `py.test` launcher in test/integration/python/.venv/bin.

@@ -14,3 +14,4 @@ test/data/gdx/FAO_trade_matrix_1986_2021.gdx
 .venv/
 .claude
 .env
+/test/integration/python/tests/__pycache__/*.pyc
