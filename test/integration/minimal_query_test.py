@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["duckdb==1.3.2"]
+# dependencies = ["duckdb==2.0.1"]
 # ///
 
 import time

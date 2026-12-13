@@ -12,6 +12,7 @@
 #include "duckdb/planner/expression/bound_comparison_expression.hpp"
 #include "duckdb/planner/expression/bound_conjunction_expression.hpp"
 #include "duckdb/planner/expression/bound_constant_expression.hpp"
+#include "duckdb/planner/expression/bound_function_expression.hpp"
 #include "duckdb/planner/expression/bound_reference_expression.hpp"
 #include "duckdb/planner/operator/logical_get.hpp"
 
@@ -537,46 +538,51 @@ std::vector<std::string> ParseValueColumnList(const Value &parameter) {
 	return columns;
 }
 
-Expression *StripCasts(Expression &expr) {
-	Expression *current = &expr;
-	while (current->expression_class == ExpressionClass::BOUND_CAST) {
-		current = current->Cast<BoundCastExpression>().child.get();
+const Expression *StripCasts(const Expression &expr) {
+	const Expression *current = &expr;
+	// Since DuckDB v2.0, casts are bound function expressions rather than a dedicated expression class
+	while (BoundCastExpression::IsCast(*current)) {
+		current = &BoundCastExpression::Child(current->Cast<BoundFunctionExpression>());
 	}
 	return current;
 }
 
-bool ExtractColumnBinding(Expression &expr, LogicalGet &get, idx_t &column_index, string &column_name) {
+bool ExtractColumnBinding(const Expression &expr, LogicalGet &get, idx_t &column_index, string &column_name) {
 	auto *node = StripCasts(expr);
 
 	// Handle BOUND_REF (used in local scope)
-	if (node->expression_class == ExpressionClass::BOUND_REF) {
+	if (node->GetExpressionClass() == ExpressionClass::BOUND_REF) {
 		auto &ref = node->Cast<BoundReferenceExpression>();
 		const auto &column_ids = get.GetColumnIds();
-		if (ref.index < 0 || static_cast<idx_t>(ref.index) >= column_ids.size()) {
+		if (ref.Index() >= column_ids.size()) {
 			return false;
 		}
-		auto physical_index = column_ids[ref.index].GetPrimaryIndex();
+		auto physical_index = column_ids[ref.Index()].GetPrimaryIndex();
 		if (physical_index >= get.names.size()) {
 			return false;
 		}
 		column_index = physical_index;
-		column_name = get.names[physical_index];
+		column_name = get.names[physical_index].GetIdentifierName();
 		return true;
 	}
 
 	// Handle BOUND_COLUMN_REF (used in column references from queries)
-	if (node->expression_class == ExpressionClass::BOUND_COLUMN_REF) {
+	if (node->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &col_ref = node->Cast<BoundColumnRefExpression>();
+		const auto &binding = col_ref.Binding();
+		if (!binding.column_index.IsValid()) {
+			return false;
+		}
+		const auto &column_ids = get.GetColumnIds();
 		// Find the column in the table by matching the column binding
 		for (idx_t i = 0; i < get.names.size(); i++) {
-			const auto &column_ids = get.GetColumnIds();
 			// Check if any column_id maps to this position
 			for (idx_t j = 0; j < column_ids.size(); j++) {
 				if (column_ids[j].GetPrimaryIndex() == i) {
 					// Check if binding matches (table_index should be the table index from get)
-					if (col_ref.binding.column_index == j) {
+					if (binding.column_index.GetIndex() == j) {
 						column_index = i;
-						column_name = get.names[i];
+						column_name = get.names[i].GetIdentifierName();
 						return true;
 					}
 				}
@@ -588,18 +594,18 @@ bool ExtractColumnBinding(Expression &expr, LogicalGet &get, idx_t &column_index
 	return false;
 }
 
-bool ExtractConstantString(Expression &expr, string &value) {
+bool ExtractConstantString(const Expression &expr, string &value) {
 	auto *node = StripCasts(expr);
-	if (node->expression_class != ExpressionClass::BOUND_CONSTANT) {
+	if (node->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
 		return false;
 	}
 	auto &constant = node->Cast<BoundConstantExpression>();
-	if (constant.value.IsNull()) {
+	if (constant.GetValue().IsNull()) {
 		return false;
 	}
 	Value string_value;
 	try {
-		string_value = constant.value.DefaultCastAs(LogicalType::VARCHAR);
+		string_value = constant.GetValue().DefaultCastAs(LogicalType::VARCHAR);
 	} catch (...) {
 		return false;
 	}
@@ -608,7 +614,7 @@ bool ExtractConstantString(Expression &expr, string &value) {
 	return true;
 }
 
-bool ExtractColumnConstantPair(Expression &left, Expression &right, LogicalGet &get, idx_t &column_index,
+bool ExtractColumnConstantPair(const Expression &left, const Expression &right, LogicalGet &get, idx_t &column_index,
                                string &column_name, string &value) {
 	if (ExtractColumnBinding(left, get, column_index, column_name) && ExtractConstantString(right, value)) {
 		return true;
@@ -619,8 +625,8 @@ bool ExtractColumnConstantPair(Expression &left, Expression &right, LogicalGet &
 	return false;
 }
 
-bool ExtractComparisonFilter(BoundComparisonExpression &expr, LogicalGet &get, ReadGDXBindData &bind) {
-	switch (expr.type) {
+bool ExtractComparisonFilter(const BoundFunctionExpression &expr, LogicalGet &get, ReadGDXBindData &bind) {
+	switch (expr.GetExpressionType()) {
 	case ExpressionType::COMPARE_EQUAL:
 	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 		break;
@@ -630,7 +636,8 @@ bool ExtractComparisonFilter(BoundComparisonExpression &expr, LogicalGet &get, R
 	idx_t column_index = 0;
 	string column_name;
 	string constant_value;
-	if (!ExtractColumnConstantPair(*expr.left, *expr.right, get, column_index, column_name, constant_value)) {
+	if (!ExtractColumnConstantPair(BoundComparisonExpression::Left(expr), BoundComparisonExpression::Right(expr), get,
+	                               column_index, column_name, constant_value)) {
 		return false;
 	}
 	if (column_index >= bind.domain_column_count || constant_value.empty()) {
@@ -639,12 +646,12 @@ bool ExtractComparisonFilter(BoundComparisonExpression &expr, LogicalGet &get, R
 	return TryAddDimensionFilter(bind, column_name, constant_value, "WHERE clause");
 }
 
-bool ExtractFiltersFromExpression(Expression &expr, LogicalGet &get, ReadGDXBindData &bind) {
-	switch (expr.type) {
+bool ExtractFiltersFromExpression(const Expression &expr, LogicalGet &get, ReadGDXBindData &bind) {
+	switch (expr.GetExpressionType()) {
 	case ExpressionType::CONJUNCTION_AND: {
 		auto &conjunction = expr.Cast<BoundConjunctionExpression>();
 		bool added = false;
-		for (auto &child : conjunction.children) {
+		for (auto &child : conjunction.GetChildren()) {
 			added |= ExtractFiltersFromExpression(*child, get, bind);
 		}
 		return added;
@@ -652,8 +659,9 @@ bool ExtractFiltersFromExpression(Expression &expr, LogicalGet &get, ReadGDXBind
 	default:
 		break;
 	}
-	if (expr.expression_class == ExpressionClass::BOUND_COMPARISON) {
-		auto &comparison = expr.Cast<BoundComparisonExpression>();
+	// Since DuckDB v2.0, comparisons are bound function expressions rather than a dedicated expression class
+	if (BoundComparisonExpression::IsComparison(expr)) {
+		auto &comparison = expr.Cast<BoundFunctionExpression>();
 		return ExtractComparisonFilter(comparison, get, bind);
 	}
 	return false;
@@ -681,7 +689,7 @@ void ReadGDXPushdownComplexFilter(ClientContext &, LogicalGet &get, FunctionData
 }
 
 unique_ptr<FunctionData> ReadGDXBind(ClientContext &context, TableFunctionBindInput &input,
-                                     vector<LogicalType> &return_types, vector<string> &names) {
+                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
 	if (input.inputs.size() < 2) {
 		throw InvalidInputException("read_gdx requires a file_or_url and symbol argument");
 	}
@@ -772,7 +780,13 @@ unique_ptr<FunctionData> ReadGDXBind(ClientContext &context, TableFunctionBindIn
 		bind_data->value_columns = std::move(filtered_columns);
 	}
 
-	BuildReadGDXSchema(bind_data->domain_labels, bind_data->symbol_type, bind_data->value_columns, return_types, names);
+	BuildReadGDXSchema(bind_data->domain_labels, bind_data->symbol_type, bind_data->value_columns, return_types,
+	                   bind_data->column_names);
+	names.clear();
+	names.reserve(bind_data->column_names.size());
+	for (const auto &column_name : bind_data->column_names) {
+		names.emplace_back(column_name);
+	}
 	bind_data->domain_column_count = bind_data->domain_labels.size();
 	bind_data->metadata_column_count = bind_data->dimension > 1 ? 2 : 0;
 	bind_data->metadata_column_offset = bind_data->domain_column_count;
@@ -781,7 +795,6 @@ unique_ptr<FunctionData> ReadGDXBind(ClientContext &context, TableFunctionBindIn
 	if (bind_data->value_column_count == 0) {
 		throw InvalidInputException("value_columns must select at least one column");
 	}
-	bind_data->column_names = names;
 	PrepareDimensionFilters(*bind_data);
 
 	return std::move(bind_data);
@@ -944,7 +957,7 @@ void SetDoubleValue(Vector &vector, idx_t index, ReadGDXGlobalState &state, doub
 		return;
 	}
 	FlatVector::SetNull(vector, index, false);
-	FlatVector::GetData<double>(vector)[index] = value;
+	FlatVector::GetDataMutable<double>(vector)[index] = value;
 }
 
 void SetBooleanValue(Vector &vector, idx_t index, ReadGDXGlobalState &state, double value, bool presence_implies_true) {
@@ -955,9 +968,9 @@ void SetBooleanValue(Vector &vector, idx_t index, ReadGDXGlobalState &state, dou
 	}
 	FlatVector::SetNull(vector, index, false);
 	if (presence_implies_true) {
-		FlatVector::GetData<bool>(vector)[index] = true;
+		FlatVector::GetDataMutable<bool>(vector)[index] = true;
 	} else {
-		FlatVector::GetData<bool>(vector)[index] = value != 0.0;
+		FlatVector::GetDataMutable<bool>(vector)[index] = value != 0.0;
 	}
 }
 
@@ -974,7 +987,7 @@ void ReadGDXFunction(ClientContext &, TableFunctionInput &input, DataChunk &outp
 	std::vector<string_t *> domain_data;
 	domain_data.reserve(bind.domain_column_count);
 	for (idx_t col = 0; col < bind.domain_column_count; ++col) {
-		domain_data.push_back(FlatVector::GetData<string_t>(output.data[col]));
+		domain_data.push_back(FlatVector::GetDataMutable<string_t>(output.data[col]));
 	}
 
 	Vector *sparse_break_vector = nullptr;
@@ -1056,8 +1069,8 @@ void ReadGDXFunction(ClientContext &, TableFunctionInput &input, DataChunk &outp
 				bool is_dense_run = (dim_frst == 0 || dim_frst > 1);
 				FlatVector::SetNull(*sparse_break_vector, produced, false);
 				FlatVector::SetNull(*dense_run_vector, produced, false);
-				FlatVector::GetData<bool>(*sparse_break_vector)[produced] = is_sparse_break;
-				FlatVector::GetData<bool>(*dense_run_vector)[produced] = is_dense_run;
+				FlatVector::GetDataMutable<bool>(*sparse_break_vector)[produced] = is_sparse_break;
+				FlatVector::GetDataMutable<bool>(*dense_run_vector)[produced] = is_dense_run;
 			}
 
 			// Value columns
@@ -1073,7 +1086,7 @@ void ReadGDXFunction(ClientContext &, TableFunctionInput &input, DataChunk &outp
 					std::string text = state.GetSetElementText(txt_nr);
 					FlatVector::SetNull(*value_vectors[value_idx], produced, text.empty());
 					if (!text.empty()) {
-						FlatVector::GetData<string_t>(*value_vectors[value_idx])[produced] =
+						FlatVector::GetDataMutable<string_t>(*value_vectors[value_idx])[produced] =
 						    StringVector::AddString(*value_vectors[value_idx], text);
 					}
 					break;
@@ -1166,10 +1179,12 @@ void RegisterReadTableFunction(ExtensionLoader &loader) {
 	function.init_local = ReadGDXInitLocal;
 	function.pushdown_complex_filter = ReadGDXPushdownComplexFilter;
 	function.table_scan_progress = ReadGDXProgress;
-	function.named_parameters["dimension_filters"] = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-	function.named_parameters["value_columns"] = LogicalType::LIST(LogicalType::VARCHAR);
-	function.named_parameters["row_offset"] = LogicalType::BIGINT;
-	function.named_parameters["row_limit"] = LogicalType::BIGINT;
+	function.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
+		options.Add("dimension_filters", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR))
+		    .Add("value_columns", LogicalType::LIST(LogicalType::VARCHAR))
+		    .Add("row_offset", LogicalType::BIGINT)
+		    .Add("row_limit", LogicalType::BIGINT);
+	});
 
 	loader.RegisterFunction(function);
 }

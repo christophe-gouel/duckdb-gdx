@@ -95,6 +95,36 @@ FROM read_gdx('test/data/gdx/transport.gdx', 'd', dimension_filters => map(['unk
 ----
 Unknown dimension
 
+# WHERE equality filters on domain columns are pushed down as dimension filters
+query TTR
+SELECT i, j, value
+FROM read_gdx('test/data/gdx/transport.gdx', 'd', dimension_filters => map(['i'], ['seattle']))
+WHERE i = 'seattle' AND j = 'chicago';
+----
+seattle	chicago	1.7
+
+statement error
+SELECT COUNT(*)
+FROM read_gdx('test/data/gdx/transport.gdx', 'd', dimension_filters => map(['i'], ['seattle']))
+WHERE i = 'san-diego';
+----
+Conflicting filters for dimension 'i': WHERE clause requires 'san-diego'
+
+statement error
+SELECT COUNT(*)
+FROM read_gdx('test/data/gdx/transport.gdx', 'd', dimension_filters => map(['j'], ['topeka']))
+WHERE 'chicago' = j AND value > 0;
+----
+Conflicting filters for dimension 'j': WHERE clause requires 'chicago'
+
+statement ok
+PRAGMA gdx_preload('test/data/gdx/transport.gdx', symbol='i', force_reload=true);
+
+statement error
+PRAGMA gdx_preload('test/data/gdx/transport.gdx', symbol='missing');
+----
+Symbol 'missing' not found
+
 statement error
 SELECT COUNT(*)
 FROM read_gdx('test/data/gdx/transport.gdx', 'missing_symbol');

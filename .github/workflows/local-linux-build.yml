@@ -28,7 +28,7 @@ jobs:
 
       - name: Checkout DuckDB to version
         run: |
-          DUCKDB_GIT_VERSION=v1.4.3 make set_duckdb_version
+          DUCKDB_GIT_VERSION=v2.0.1 make set_duckdb_version
 
       - name: Build extension
         run: |

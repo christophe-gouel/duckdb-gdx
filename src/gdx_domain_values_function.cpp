@@ -290,7 +290,7 @@ void ScanAndCacheDomainValues(ClientContext &context, const std::string &file_or
 }
 
 unique_ptr<FunctionData> DomainValuesBind(ClientContext &context, TableFunctionBindInput &input,
-                                          vector<LogicalType> &return_types, vector<string> &names) {
+                                          vector<LogicalType> &return_types, vector<Identifier> &names) {
 	auto bind_data = make_uniq<DomainValuesBindData>();
 
 	// Required: file path
@@ -496,7 +496,9 @@ void RegisterGDXDomainValuesFunction(ExtensionLoader &loader) {
 	function.projection_pushdown = false;
 
 	// Register named parameters
-	function.named_parameters["dimension_filters"] = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
+	function.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
+		options.Add("dimension_filters", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
+	});
 
 	loader.RegisterFunction(function);
 	fprintf(stderr, "[GDX] Registered gdx_domain_values function done\n");

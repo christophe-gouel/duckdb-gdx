@@ -2,6 +2,7 @@
 
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/helper.hpp"
+#include "duckdb/common/vector/list_vector.hpp"
 #include "duckdb/function/table_function.hpp"
 #include "gdx/gdx_error.hpp"
 #include "gdx/gdx_metadata_cache.hpp"
@@ -38,7 +39,7 @@ struct GDXSymbolsLocalState : public LocalTableFunctionState {
 };
 
 unique_ptr<FunctionData> GDXSymbolsBind(ClientContext &context, TableFunctionBindInput &input,
-                                        vector<LogicalType> &return_types, vector<string> &names) {
+                                        vector<LogicalType> &return_types, vector<Identifier> &names) {
 	if (input.inputs.empty()) {
 		throw InvalidInputException("gdx_symbols requires a file_or_url argument");
 	}
@@ -46,7 +47,13 @@ unique_ptr<FunctionData> GDXSymbolsBind(ClientContext &context, TableFunctionBin
 	auto bind_data = make_uniq<GDXSymbolsBindData>();
 	bind_data->file_or_url = input.inputs[0].ToString();
 
-	BuildGDXSymbolsSchema(return_types, names);
+	std::vector<std::string> column_names;
+	BuildGDXSymbolsSchema(return_types, column_names);
+	names.clear();
+	names.reserve(column_names.size());
+	for (const auto &column_name : column_names) {
+		names.emplace_back(column_name);
+	}
 	bind_data->metadata = GDXMetadataCache::Get().GetOrLoad(context, bind_data->file_or_url);
 	return std::move(bind_data);
 }
@@ -72,15 +79,14 @@ void GDXSymbolsFunction(ClientContext &, TableFunctionInput &input, DataChunk &o
 
 	idx_t count = std::min<idx_t>(STANDARD_VECTOR_SIZE, symbols.size() - local.offset);
 
-	auto name_data = FlatVector::GetData<string_t>(output.data[0]);
-	auto type_data = FlatVector::GetData<string_t>(output.data[1]);
-	auto dimension_data = FlatVector::GetData<uint64_t>(output.data[2]);
-	auto record_data = FlatVector::GetData<uint64_t>(output.data[3]);
-	auto description_data = FlatVector::GetData<string_t>(output.data[4]);
+	auto name_data = FlatVector::GetDataMutable<string_t>(output.data[0]);
+	auto type_data = FlatVector::GetDataMutable<string_t>(output.data[1]);
+	auto dimension_data = FlatVector::GetDataMutable<uint64_t>(output.data[2]);
+	auto record_data = FlatVector::GetDataMutable<uint64_t>(output.data[3]);
+	auto description_data = FlatVector::GetDataMutable<string_t>(output.data[4]);
 
 	auto &domain_vector = output.data[5];
-	auto list_entries = FlatVector::GetData<list_entry_t>(domain_vector);
-	auto &domain_child = ListVector::GetEntry(domain_vector);
+	auto list_entries = FlatVector::GetDataMutable<list_entry_t>(domain_vector);
 
 	idx_t current_list_size = ListVector::GetListSize(domain_vector);
 	idx_t total_new_entries = 0;
@@ -91,7 +97,9 @@ void GDXSymbolsFunction(ClientContext &, TableFunctionInput &input, DataChunk &o
 		ListVector::Reserve(domain_vector, current_list_size + total_new_entries);
 	}
 	ListVector::SetListSize(domain_vector, current_list_size + total_new_entries);
-	auto child_data = FlatVector::GetData<string_t>(domain_child);
+	// Fetch the child only after Reserve, which may reallocate it
+	auto &domain_child = ListVector::GetChildMutable(domain_vector);
+	auto child_data = FlatVector::GetDataMutable<string_t>(domain_child);
 
 	idx_t child_offset = current_list_size;
 	for (idx_t i = 0; i < count; ++i) {

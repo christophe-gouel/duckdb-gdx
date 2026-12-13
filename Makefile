@@ -6,7 +6,9 @@ EXT_CONFIG=${PROJ_DIR}extension_config.cmake
 
 # Workaround for GCC linker errors with DuckDB on Linux:
 #
-# DuckDB defaults to C++11 (CMAKE_CXX_STANDARD=11). In C++11, static constexpr data
+# DuckDB v1.x defaulted to C++11 (CMAKE_CXX_STANDARD=11); since v2.0 it requires and
+# defaults to C++17, so the CMAKE_CXX_STANDARD flag below is redundant there but kept
+# harmless for builds against older DuckDB versions. In C++11, static constexpr data
 # members are NOT inline variables, and GCC may optimize away their out-of-class
 # definitions while other translation units still emit references to them, causing
 # "undefined reference" errors (e.g. ColumnWriter::PARQUET_DEFINE_VALID).
@@ -42,6 +44,18 @@ endif
 ifeq ($(OS),Windows_NT)
 EXT_FLAGS += -DCMAKE_CXX_FLAGS="-D_HAS_STD_BYTE=0"
 endif
+
+# Since DuckDB v2.0, the build no longer derives its version from `git describe`: unless DUCKDB_VERSION
+# (or OVERRIDE_GIT_DESCRIBE) is set, every build is a dev build stamped with the commit hash, and the
+# extension cannot be loaded by released DuckDB clients (CLI, Python, ...). CI sets DUCKDB_VERSION from
+# the workflow's duckdb_version; for local builds, default it to the release tag the duckdb submodule
+# is checked out at (empty, hence a dev build, if it is not at a tag).
+DUCKDB_VERSION ?= $(shell git -C duckdb describe --tags --exact-match --match 'v*.*.*' 2>/dev/null)
+export DUCKDB_VERSION
+
+# Only collect SQL logic tests from test/sql. The default (test/) makes the DuckDB test runner pick up
+# any file ending in .test, e.g. pytest's legacy `py.test` launcher in test/integration/python/.venv/bin.
+TESTS_BASE_DIRECTORY = test/sql/
 
 # Include the Makefile from extension-ci-tools
 include extension-ci-tools/makefiles/duckdb_extension.Makefile

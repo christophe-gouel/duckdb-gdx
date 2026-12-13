@@ -56,9 +56,13 @@ void GDXPreloadPragma(ClientContext &context, const FunctionParameters &paramete
 } // namespace
 
 void RegisterPreloadPragma(ExtensionLoader &loader) {
-	auto pragma = PragmaFunction::PragmaCall("gdx_preload", GDXPreloadPragma, {LogicalType::VARCHAR}, LogicalType::ANY);
-	pragma.named_parameters["symbol"] = LogicalType::VARCHAR;
-	pragma.named_parameters["force_reload"] = LogicalType::BOOLEAN;
+	FunctionSignature signature;
+	signature.AddPositionalOnly("file_or_url", LogicalType::VARCHAR)
+	    .AddArgs("args", LogicalType::ANY)
+	    .WithTypedKwargs("options", [](TypedKwargs &options) {
+		    options.Add("symbol", LogicalType::VARCHAR).Add("force_reload", LogicalType::BOOLEAN);
+	    });
+	auto pragma = PragmaFunction::PragmaCall("gdx_preload", GDXPreloadPragma, std::move(signature));
 	loader.RegisterFunction(pragma);
 }
 
