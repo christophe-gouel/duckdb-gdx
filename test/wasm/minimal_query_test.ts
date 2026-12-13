@@ -24,8 +24,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, async () => {
-  const workerPath = path.resolve(__dirname, 'node_modules/@duckdb/duckdb-wasm/dist/duckdb-node-eh.worker.cjs');
-  const wasmPath = path.resolve(__dirname, 'node_modules/@duckdb/duckdb-wasm/dist/duckdb-eh.wasm');
+  // DuckDB-WASM for DuckDB v2.0 renamed the "eh" bundle to "base" (it still loads wasm_eh extensions)
+  const workerPath = path.resolve(__dirname, 'node_modules/@duckdb/duckdb-wasm/dist/duckdb-node-base.worker.cjs');
+  const wasmPath = path.resolve(__dirname, 'node_modules/@duckdb/duckdb-wasm/dist/duckdb-base.wasm');
   const workerFileUrl = pathToFileURL(workerPath).href;
 
   const originalFetch = globalThis.fetch;

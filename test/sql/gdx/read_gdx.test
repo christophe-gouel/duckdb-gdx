@@ -18,6 +18,11 @@ PRAGMA gdx_preload('test/data/gdx/transport.gdx', symbol='missing');
 ----
 Symbol 'missing' not found in 'test/data/gdx/transport.gdx'
 
+statement error
+PRAGMA gdx_preload('test/data/gdx/transport.gdx', 'extra');
+----
+No function matches the given name and argument types
+
 query I
 SELECT string_agg(symbol_name || '=' || record_count, ',' ORDER BY symbol_name)
 FROM gdx_symbols('test/data/gdx/transport.gdx')

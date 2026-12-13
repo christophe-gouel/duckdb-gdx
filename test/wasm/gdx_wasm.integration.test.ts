@@ -37,7 +37,7 @@ const EXTENSION_SERVER_PORT = 19876;
  * DuckDB-WASM expects extensions at: {repository}/v{version}/{platform}/{name}.duckdb_extension.wasm
  */
 async function startExtensionServer(): Promise<http.Server> {
-  // Use the repository directory which has the correct structure (v1.3.2/wasm_eh/)
+  // Use the repository directory which has the correct structure (v2.0.1/wasm_eh/)
   const repositoryDir = path.resolve(__dirname, '../../build/wasm_eh/repository');
   
   console.log(`Repository dir: ${repositoryDir}`);
@@ -54,7 +54,7 @@ async function startExtensionServer(): Promise<http.Server> {
     }
     
     // Serve extension files from the repository directory
-    // URL pattern: /v1.3.2/wasm_eh/gdx.duckdb_extension.wasm
+    // URL pattern: /v2.0.1/wasm_eh/gdx.duckdb_extension.wasm
     const urlPath = req.url || '';
     console.log(`HTTP request: ${urlPath}`);
     
@@ -82,8 +82,9 @@ async function startExtensionServer(): Promise<http.Server> {
 }
 
 async function createDuckDB(): Promise<AsyncDuckDB> {
-  const workerPath = path.resolve(__dirname, 'node_modules/@duckdb/duckdb-wasm/dist/duckdb-node-eh.worker.cjs');
-  const wasmPath = path.resolve(__dirname, 'node_modules/@duckdb/duckdb-wasm/dist/duckdb-eh.wasm');
+  // DuckDB-WASM for DuckDB v2.0 renamed the "eh" bundle to "base" (it still loads wasm_eh extensions)
+  const workerPath = path.resolve(__dirname, 'node_modules/@duckdb/duckdb-wasm/dist/duckdb-node-base.worker.cjs');
+  const wasmPath = path.resolve(__dirname, 'node_modules/@duckdb/duckdb-wasm/dist/duckdb-base.wasm');
   const workerFileUrl = pathToFileURL(workerPath).href;
 
   const originalFetch = globalThis.fetch;

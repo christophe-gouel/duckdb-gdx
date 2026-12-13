@@ -45,8 +45,14 @@ jobs:
             CI_REF="${NEW}"
           else
             MINOR=$(echo "${NEW}" | sed -E 's/^(v[0-9]+\.[0-9]+)\..*$/\1/')
-            CI_REF=$(gh api --paginate repos/duckdb/extension-ci-tools/branches --jq '.[].name' \
-              | grep -E "^${MINOR//./\\.}-[a-z]+$" | head -n 1 || true)
+            CANDIDATES=$(gh api --paginate repos/duckdb/extension-ci-tools/branches --jq '.[].name' \
+              | grep -E "^${MINOR//./\\.}-[a-z]+$" || true)
+            # A release line should have exactly one branch; refuse to guess if there are several
+            if [ "$(printf '%s' "${CANDIDATES}" | grep -c .)" -gt 1 ]; then
+              echo "::error::several extension-ci-tools branches match ${MINOR}: ${CANDIDATES//$'\n'/, }"
+              exit 1
+            fi
+            CI_REF="${CANDIDATES}"
           fi
           if [ -z "${CI_REF}" ]; then
             echo "::warning::no extension-ci-tools branch exists yet for ${NEW}, skipping update"
@@ -60,19 +66,23 @@ jobs:
       - name: Update version strings
         if: steps.check.outputs.updated == 'true' && steps.verify.outputs.skip != 'true'
         run: |
-          OLD="${{ steps.check.outputs.current }}"
           NEW="${{ steps.check.outputs.latest }}"
-          OLD_CI=$(grep -m1 'ci_tools_version:' .github/workflows/MainDistributionPipeline.yml | awk '{print $2}')
           NEW_CI="${{ steps.verify.outputs.ci_ref }}"
 
-          # Update all workflow files that pin DuckDB and extension-ci-tools versions
-          for f in .github/workflows/ExtensionTemplate.yml \
-                   .github/workflows/MainDistributionPipeline.yml; do
-            sed -i "s|duckdb_version: ${OLD}|duckdb_version: ${NEW}|g" "$f"
-            sed -i "s|ci_tools_version: ${OLD_CI}|ci_tools_version: ${NEW_CI}|g" "$f"
-            sed -i "s|extension-ci-tools/\\.github/workflows/_extension_distribution\\.yml@${OLD_CI}|extension-ci-tools/.github/workflows/_extension_distribution.yml@${NEW_CI}|g" "$f"
-            sed -i "s|extension-ci-tools/\\.github/workflows/_extension_code_quality\\.yml@${OLD_CI}|extension-ci-tools/.github/workflows/_extension_code_quality.yml@${NEW_CI}|g" "$f"
-          done
+          # Rewrite every pin to the new versions, whatever each file currently holds, so files cannot drift apart
+          sed -i -E \
+            -e "s|(duckdb_version: ).*$|\1${NEW}|" \
+            -e "s|(ci_tools_version: ).*$|\1${NEW_CI}|" \
+            -e "s|(duckdb/extension-ci-tools/\.github/workflows/_extension_[a-z_]+\.yml)@.*$|\1@${NEW_CI}|" \
+            .github/workflows/ExtensionTemplate.yml .github/workflows/MainDistributionPipeline.yml
+          sed -i -E "s|DUCKDB_GIT_VERSION=[^ ]+|DUCKDB_GIT_VERSION=${NEW}|" .github/workflows/local-linux-build.yml
+          # Point both submodules at the release line's branch (duckdb uses the same name as extension-ci-tools)
+          git config -f .gitmodules submodule.extension-ci-tools.branch "${NEW_CI}"
+          if gh api "repos/duckdb/duckdb/branches/${NEW_CI}" --silent 2>/dev/null; then
+            git config -f .gitmodules submodule.duckdb.branch "${NEW_CI}"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create pull request
         if: steps.check.outputs.updated == 'true' && steps.verify.outputs.skip != 'true'

@@ -26,9 +26,10 @@ void BuildReadGDXSchema(const std::vector<std::string> &domain_labels, int symbo
                         std::vector<duckdb::LogicalType> &return_types, std::vector<std::string> &names);
 
 //! Builds the output schema for the gdx_symbols table function.
-void BuildGDXSymbolsSchema(std::vector<duckdb::LogicalType> &return_types, std::vector<std::string> &names);
+void BuildGDXSymbolsSchema(std::vector<duckdb::LogicalType> &return_types, duckdb::vector<duckdb::Identifier> &names);
 
 //! Converts column names to the identifiers expected by DuckDB table function binds.
+//! read_gdx keeps its column names as strings in the bind data, hence this conversion.
 duckdb::vector<duckdb::Identifier> ToIdentifiers(const std::vector<std::string> &names);
 
 //! Maps a raw GDX symbol type constant (GMS_DT_*) to a friendly name.

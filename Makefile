@@ -4,35 +4,19 @@ PROJ_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 EXT_NAME=gdx
 EXT_CONFIG=${PROJ_DIR}extension_config.cmake
 
-# Workaround for GCC linker errors with DuckDB on Linux:
+# Platform-specific build flags.
 #
-# DuckDB v1.x defaulted to C++11 (CMAKE_CXX_STANDARD=11); since v2.0 it requires and
-# defaults to C++17, so the CMAKE_CXX_STANDARD flag below is redundant there but kept
-# harmless for builds against older DuckDB versions. In C++11, static constexpr data
-# members are NOT inline variables, and GCC may optimize away their out-of-class
-# definitions while other translation units still emit references to them, causing
-# "undefined reference" errors (e.g. ColumnWriter::PARQUET_DEFINE_VALID).
-# Additionally, GCC emits strong (non-COMDAT) symbols for these members, causing
-# "multiple definition" errors when the same symbol exists in both libduckdb_static.a
-# and extension .a files.
+# They are applied via the cmake command line (EXT_FLAGS) since the extension
+# CMakeLists.txt is processed too late (DuckDB core targets are already configured).
+# DuckDB v2.0 requires and defaults to C++17, so CMAKE_CXX_STANDARD no longer needs to be
+# forced here: static constexpr data members are implicitly inline variables, which avoids
+# the GCC "undefined reference" / "multiple definition" errors seen with C++11 builds.
 #
-# Fixes are applied via the cmake command line (EXT_FLAGS) since the extension
-# CMakeLists.txt is processed too late (DuckDB core targets are already configured):
-#
-# 1. CMAKE_CXX_STANDARD=17: Makes static constexpr members implicitly inline variables.
-#    The compiler emits them as weak/COMDAT symbols in every TU that uses them, and the
-#    linker merges duplicates correctly. Fixes both undefined reference and multiple
-#    definition issues at their root cause.
-#    Note: DISABLE_UNITY=1 was previously also set here, but it caused DuckDB core files
-#    (e.g. allocator_jemalloc.cpp in v1.5.3) to fail compilation due to missing includes
-#    that were previously satisfied by unity-build neighbors. With C++17, static constexpr
-#    members are implicitly inline, so unity builds no longer cause symbol issues.
-#
-# 2. --allow-multiple-definition (Linux only): Tells the GNU linker to accept the first
+# 1. --allow-multiple-definition (Linux only): Tells the GNU linker to accept the first
 #    definition and silently ignore duplicates, as a safety net for any remaining
-#    strong-symbol conflicts.
+#    strong-symbol conflicts between libduckdb_static.a and the extension .a files.
 #
-# 3. _HAS_STD_BYTE=0 (Windows only): C++17 introduces std::byte which conflicts with
+# 2. _HAS_STD_BYTE=0 (Windows only): C++17 introduces std::byte which conflicts with
 #    the Windows SDK's 'typedef unsigned char byte' in rpcndr.h, causing C2872 ambiguous
 #    symbol errors. This disables std::byte in MSVC's standard library headers.
 #    It is passed through CMAKE_CXX_FLAGS_INIT, not CMAKE_CXX_FLAGS: setting CMAKE_CXX_FLAGS
@@ -40,7 +24,7 @@ EXT_CONFIG=${PROJ_DIR}extension_config.cmake
 #    them to CMAKE_CXX_FLAGS_INIT. Without /EHsc, MSVC compiles C++ exception handling
 #    without unwind semantics (warning C4530) and Catch2 in DuckDB's unittest disables
 #    exceptions, which since DuckDB v2.0 makes `unittest --list-tests` terminate on Windows.
-EXT_FLAGS=-DCMAKE_CXX_STANDARD=17
+EXT_FLAGS=
 ifeq ($(shell uname -s),Linux)
 EXT_FLAGS += -DCMAKE_EXE_LINKER_FLAGS="-Wl,--allow-multiple-definition" -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--allow-multiple-definition"
 endif
@@ -96,12 +80,12 @@ format-fix:
 format-main:
 	$(MAKE) -C duckdb format-main $(FORMAT_ARGS)
 
-# Used to run Python helper scripts: uv if available, otherwise python3
-FORMAT_CMD=$(if $(shell which uv 2>/dev/null),uv run,python3)
+# Runs Python helper scripts: uv if available, otherwise python3
+PYTHON_RUN=$(if $(shell which uv 2>/dev/null),uv run,python3)
 
 wasm_pre_build_step:
 	@if [ -n "$(EMSDK)" ] && [ ! -f "$(EMSDK)/upstream/emscripten/cache/sysroot/include/zlib.h" ]; then \
-		$(FORMAT_CMD) "$(EMSDK)/upstream/emscripten/embuilder.py" build zlib; \
+		$(PYTHON_RUN) "$(EMSDK)/upstream/emscripten/embuilder.py" build zlib; \
 	fi
 
 # Clean cached gdx extension files to avoid stale symbol issues

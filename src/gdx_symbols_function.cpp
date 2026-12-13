@@ -47,9 +47,7 @@ unique_ptr<FunctionData> GDXSymbolsBind(ClientContext &context, TableFunctionBin
 	auto bind_data = make_uniq<GDXSymbolsBindData>();
 	bind_data->file_or_url = input.inputs[0].ToString();
 
-	std::vector<std::string> column_names;
-	BuildGDXSymbolsSchema(return_types, column_names);
-	names = ToIdentifiers(column_names);
+	BuildGDXSymbolsSchema(return_types, names);
 	bind_data->metadata = GDXMetadataCache::Get().GetOrLoad(context, bind_data->file_or_url);
 	return std::move(bind_data);
 }

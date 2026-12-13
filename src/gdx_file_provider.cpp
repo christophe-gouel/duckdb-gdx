@@ -4,7 +4,8 @@
 #include "gdx/gdx_wasm_support.hpp"
 // #endif
 
-#include "duckdb/common/error_data.hpp"
+#include "gdx/gdx_error_utils.hpp"
+
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/file_system.hpp"
 #include "duckdb/common/file_open_flags.hpp"
@@ -12,6 +13,7 @@
 #include "duckdb/main/client_context.hpp"
 
 #include <memory>
+#include <new>
 #include <type_traits>
 #include <utility>
 
@@ -65,7 +67,10 @@ void GDXFileRandomAccessProvider::Initialize(ClientContext &context, const std::
 		try {
 			resolved_path = resolve_local_path(fs, file_or_url);
 			open_path = resolved_path;
+		} catch (const std::bad_alloc &) {
+			throw;
 		} catch (const std::exception &) {
+			// Host exceptions do not match duckdb::Exception (see ExceptionMessage); fall back to the raw path.
 			resolved_path = file_or_url;
 		}
 	} else {
@@ -78,12 +83,8 @@ void GDXFileRandomAccessProvider::Initialize(ClientContext &context, const std::
 	try {
 		handle = fs.OpenFile(open_path, flags);
 	} catch (const std::exception &ex) {
-		// Catch std::exception rather than duckdb::Exception: a loadable extension statically links its own copy of
-		// DuckDB with hidden visibility, so exceptions thrown by the host's file system do not match the extension's
-		// duckdb::Exception type. ErrorData extracts the plain message from DuckDB's (possibly JSON) what() string.
-		ErrorData error(ex);
 		throw IOException(
-		    StringUtil::Format("Unable to open '%s' for GDX random access: %s", file_or_url, error.RawMessage()));
+		    StringUtil::Format("Unable to open '%s' for GDX random access: %s", file_or_url, ExceptionMessage(ex)));
 	}
 	if (!handle) {
 		throw IOException(StringUtil::Format("Unable to open '%s' for GDX random access", file_or_url));

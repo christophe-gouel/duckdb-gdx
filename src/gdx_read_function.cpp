@@ -570,25 +570,22 @@ bool ExtractColumnBinding(const Expression &expr, LogicalGet &get, idx_t &column
 	if (node->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &col_ref = node->Cast<BoundColumnRefExpression>();
 		const auto &binding = col_ref.Binding();
-		if (!binding.column_index.IsValid()) {
+		// The reference must point to this scan, and its column index is a position in the scan's column_ids
+		if (binding.table_index != get.table_index || !binding.column_index.IsValid()) {
 			return false;
 		}
 		const auto &column_ids = get.GetColumnIds();
-		// Find the column in the table by matching the column binding
-		for (idx_t i = 0; i < get.names.size(); i++) {
-			// Check if any column_id maps to this position
-			for (idx_t j = 0; j < column_ids.size(); j++) {
-				if (column_ids[j].GetPrimaryIndex() == i) {
-					// Check if binding matches (table_index should be the table index from get)
-					if (binding.column_index.GetIndex() == j) {
-						column_index = i;
-						column_name = get.names[i].GetIdentifierName();
-						return true;
-					}
-				}
-			}
+		auto projected_index = binding.column_index.GetIndex();
+		if (projected_index >= column_ids.size()) {
+			return false;
 		}
-		return false;
+		auto physical_index = column_ids[projected_index].GetPrimaryIndex();
+		if (physical_index >= get.names.size()) {
+			return false;
+		}
+		column_index = physical_index;
+		column_name = get.names[physical_index].GetIdentifierName();
+		return true;
 	}
 
 	return false;

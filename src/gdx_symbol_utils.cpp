@@ -104,7 +104,7 @@ void BuildReadGDXSchema(const std::vector<std::string> &domain_labels, int symbo
 	}
 }
 
-void BuildGDXSymbolsSchema(std::vector<LogicalType> &return_types, std::vector<std::string> &names) {
+void BuildGDXSymbolsSchema(std::vector<LogicalType> &return_types, vector<Identifier> &names) {
 	return_types.clear();
 	names.clear();
 

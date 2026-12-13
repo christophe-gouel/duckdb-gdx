@@ -58,7 +58,6 @@ void GDXPreloadPragma(ClientContext &context, const FunctionParameters &paramete
 void RegisterPreloadPragma(ExtensionLoader &loader) {
 	FunctionSignature signature;
 	signature.AddPositionalOnly("file_or_url", LogicalType::VARCHAR)
-	    .AddArgs("args", LogicalType::ANY)
 	    .WithTypedKwargs("options", [](TypedKwargs &options) {
 		    options.Add("symbol", LogicalType::VARCHAR).Add("force_reload", LogicalType::BOOLEAN);
 	    });

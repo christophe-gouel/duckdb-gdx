@@ -1,5 +1,7 @@
 #include "gdx/gdx_random_access_adapter.hpp"
 
+#include "gdx/gdx_error_utils.hpp"
+
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/file_system.hpp"
 
@@ -191,11 +193,9 @@ int RandomAccessAdapter::ReadAt(uint64_t offset, void *dst, size_t requested, si
 			last_error = "RandomAccessAdapter is not initialized";
 			return 0;
 		}
-	} catch (const Exception &ex) {
-		last_error = ex.what();
-		return 0;
 	} catch (const std::exception &ex) {
-		last_error = ex.what();
+		// This runs behind a C callback, so nothing may propagate; see ExceptionMessage for why std::exception.
+		last_error = ExceptionMessage(ex);
 		return 0;
 	}
 }
@@ -239,11 +239,9 @@ bool RandomAccessAdapter::QuerySize(uint64_t &out_size) {
 			last_error = "RandomAccessAdapter is not initialized";
 			return false;
 		}
-	} catch (const Exception &ex) {
-		last_error = ex.what();
-		return false;
 	} catch (const std::exception &ex) {
-		last_error = ex.what();
+		// This runs behind a C callback, so nothing may propagate; see ExceptionMessage for why std::exception.
+		last_error = ExceptionMessage(ex);
 		return false;
 	}
 }
@@ -258,9 +256,8 @@ void RandomAccessAdapter::CloseInternal() {
 			if (owned_handle) {
 				try {
 					owned_handle->Close();
-				} catch (const Exception &) {
-					// swallow close exceptions; resources will be released by reset
 				} catch (const std::exception &) {
+					// swallow close exceptions; resources will be released by reset
 				}
 			}
 			owned_handle.reset();

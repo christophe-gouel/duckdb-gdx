@@ -26,7 +26,7 @@ You need the loadable WASM artifact named `gdx.duckdb_extension.wasm`. There are
 3. Extract the bundle; you should end up with a file at `gdx.duckdb_extension.wasm`.
 4. (Optional) Some releases also provide a Brotli-compressed variant (`.wasm.br`) signed for direct use with DuckDB's extension repository layout. Keep the plain `.wasm` copy for local development and the `.wasm.br` for hosting in production CDNs.
 
-> **Note:** When hosting in a custom repository, place the file under `<base-url>/<duckdb-version>/<platform>/gdx.duckdb_extension.wasm`. For example, if you publish to `https://cdn.example.com/extensions`, DuckDB expects `https://cdn.example.com/extensions/v1.4.0/wasm_eh/gdx.duckdb_extension.wasm`.
+> **Note:** When hosting in a custom repository, place the file under `<base-url>/<duckdb-version>/<platform>/gdx.duckdb_extension.wasm`. For example, if you publish to `https://cdn.example.com/extensions`, DuckDB expects `https://cdn.example.com/extensions/v2.0.1/wasm_eh/gdx.duckdb_extension.wasm`.
 
 ### Option B: Build the bundle from source
 
@@ -63,25 +63,27 @@ For CI deployment you can additionally run `make output_distribution_matrix` and
 ## Step 2 — Add the bundle to your JavaScript project
 
 - Create (or use) a directory that is served verbatim by your bundler/dev server. In Vite, for example, files placed under `public/` are copied as-is to the final build output.
+
 - Copy the WASM binary into a versioned subdirectory. A simple convention that mirrors DuckDB's layout is:
 
-    ```text
-    public/
-      extensions/
-        v1.4.0/
-          wasm_eh/
-            gdx.duckdb_extension.wasm
-    ```
+  ```text
+  public/
+    extensions/
+      v2.0.1/
+        wasm_eh/
+          gdx.duckdb_extension.wasm
+  ```
 
 - When shipping Brotli-compressed bundles, configure your web server or CDN to respond with `Content-Type: application/wasm` and `Content-Encoding: br`.
+
 - If you rely on DuckDB's `INSTALL ... FROM` syntax, the directory structure must remain accessible over HTTP exactly as laid out above.
 
 ## Step 3 — Wire up DuckDB-WASM
 
-Install the DuckDB-WASM runtime and (optionally) copy the pre-built TypeScript helpers shipped with this repository:
+Install the DuckDB-WASM runtime and (optionally) copy the pre-built TypeScript helpers shipped with this repository. The extension must be built for the DuckDB version bundled in DuckDB-WASM: for DuckDB v2.0.1, use `@duckdb/duckdb-wasm@1.33.1-dev129.0` (check with `SELECT version()`).
 
 ```sh
-npm install @duckdb/duckdb-wasm
+npm install @duckdb/duckdb-wasm@1.33.1-dev129.0
 # Optional: reuse the helper instead of rewriting it from scratch
 mkdir -p src/lib
 cp ../duckdb-gdx/scripts/wasm/extension_bundle.ts src/lib/gdx.ts
@@ -100,7 +102,7 @@ import {
 } from '@duckdb/duckdb-wasm';
 import { initializeDuckDBGDX } from './lib/gdx';
 
-const EXTENSION_BASE_URL = new URL('/extensions/v1.4.0/wasm_eh/', window.location.origin);
+const EXTENSION_BASE_URL = new URL('/extensions/v2.0.1/wasm_eh/', window.location.origin);
 
 async function bootstrap(): Promise<void> {
   const bundles = getJsDelivrBundles();
@@ -170,7 +172,7 @@ Ensure that the URL you pass exposes the `<version>/<platform>/<extension>.duckd
 ## Optional — Configure HTTP headers and caching
 
 - Use `configureDuckDBGDXHttpHeaders(module, headers)` directly when you need full control (for example, rotating tokens without reinstalling the extension).
-- Headers are applied to _every_ HTTP range request issued by the GDX random-access adapter. Avoid adding large numbers of headers to keep requests small.
+- Headers are applied to *every* HTTP range request issued by the GDX random-access adapter. Avoid adding large numbers of headers to keep requests small.
 - Consider setting `Cache-Control` on the hosted `.wasm` file so browsers reuse it between sessions.
 
 ## Verifying your setup
@@ -183,11 +185,11 @@ Ensure that the URL you pass exposes the `<version>/<platform>/<extension>.duckd
 
 ## Troubleshooting
 
-| Symptom | Likely cause | Fix |
-| --- | --- | --- |
-| `INSTALL gdx` fails with `HTTP 404` | The extension file is not reachable under the expected `<version>/<platform>/` URL | Verify hosting path and version. Remember to match the DuckDB version baked into your DuckDB-WASM bundle. |
-| `WebAssembly.instantiate()` throws a MIME-type error | Server responds without `application/wasm` (or missing Brotli encoding header) | Add `Content-Type: application/wasm` (and `Content-Encoding: br` if you serve the compressed variant). |
-| Queries hang on the first `read_gdx` call | The default HTTP module was not loaded, or headers are missing for authenticated endpoints | Ensure `initializeDuckDBGDX` (or the SQL snippet) runs before registering files, and double-check your header configuration. |
-| `TypeError: DuckDBBundles.extendBundle is not a function` | Using an older DuckDB-WASM version | Upgrade `@duckdb/duckdb-wasm` or mutate `bundle.extensions` manually: `bundle.extensions.push({ name: 'gdx', mainModule: '...' })`. |
+| Symptom                                                   | Likely cause                                                                               | Fix                                                                                                                                 |
+| ---                                                       | ---                                                                                        | ---                                                                                                                                 |
+| `INSTALL gdx` fails with `HTTP 404`                       | The extension file is not reachable under the expected `<version>/<platform>/` URL         | Verify hosting path and version. Remember to match the DuckDB version baked into your DuckDB-WASM bundle.                           |
+| `WebAssembly.instantiate()` throws a MIME-type error      | Server responds without `application/wasm` (or missing Brotli encoding header)             | Add `Content-Type: application/wasm` (and `Content-Encoding: br` if you serve the compressed variant).                              |
+| Queries hang on the first `read_gdx` call                 | The default HTTP module was not loaded, or headers are missing for authenticated endpoints | Ensure `initializeDuckDBGDX` (or the SQL snippet) runs before registering files, and double-check your header configuration.        |
+| `TypeError: DuckDBBundles.extendBundle is not a function` | Using an older DuckDB-WASM version                                                         | Upgrade `@duckdb/duckdb-wasm` or mutate `bundle.extensions` manually: `bundle.extensions.push({ name: 'gdx', mainModule: '...' })`. |
 
 For a full worked example, consult `examples/js/wasm-read-gdx.js` in this repository. It demonstrates the same concepts without relying on the helper utilities.
