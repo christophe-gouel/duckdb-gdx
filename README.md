@@ -1,9 +1,38 @@
 # DuckDB GDX Extension
 
-The DuckDB GDX extension exposes [GAMS](https://gams.com/) Data eXchange (`.gdx`) data sets through DuckDB table functions. It bundles the [native GDX
-runtime](https://github.com/GAMS-dev/gdx) and adds a small metadata cache so repeated scans stay fast across CLI, Python, and JS/WASM clients.
+The DuckDB GDX extension exposes [GAMS](https://gams.com/) Data eXchange (`.gdx`) data sets through DuckDB table functions. It bundles the [native GDX runtime](https://github.com/GAMS-dev/gdx) and adds a small metadata cache so repeated scans stay fast across CLI, Python, and JS/WASM clients.
 
 Used in the [VSCode GDX extension](https://github.com/chrispahm/gdx-viewer) for viewing GDX files.
+
+## Installation
+
+### Install from DuckDB Community Extensions
+
+If `gdx` is available for your DuckDB version and platform, install it from DuckDB’s Community Extensions repository. DuckDB signs these builds, so you do not need the `-unsigned` flag.
+
+```sql
+INSTALL gdx FROM community;
+LOAD gdx;
+```
+
+### Build and install locally
+
+If no compatible build is available, build the extension from source. Run these commands from the repository root:
+
+```sh
+git submodule update --init --recursive
+make release
+duckdb -unsigned
+```
+
+Use a DuckDB CLI that matches the version and platform of the build. The local build has no signature, so start DuckDB with `-unsigned` each time you load it. Use this flag only with extensions you trust.
+
+In the DuckDB CLI, install the extension from the file and load it by name:
+
+```sql
+INSTALL './build/release/extension/gdx/gdx.duckdb_extension';
+LOAD gdx;
+```
 
 ## Quick start
 
@@ -18,8 +47,7 @@ FROM read_gdx('test/data/gdx/transport.gdx', 'd')
 LIMIT 5;
 ```
 
-The `gdx_symbols` table function lists every symbol together with its GAMS type, dimensionality, and record count. Use
-`read_gdx` to materialize a specific symbol; named parameters let you restrict the exported columns:
+The `gdx_symbols` table function lists every symbol together with its GAMS type, dimensionality, and record count. Use `read_gdx` to materialize a specific symbol; named parameters let you restrict the exported columns:
 
 ```sql
 SELECT SUM(value)
@@ -37,8 +65,7 @@ make debug       # or make release
 make test_debug  # runs extension SQL tests and metadata unit tests
 ```
 
-The CI workflow mirrors these commands on Linux, macOS, Windows, and the WASM toolchain. Generated binaries land under
-`build/<config>/extension/gdx/`.
+The CI workflow mirrors these commands on Linux, macOS, Windows, and the WASM toolchain. Generated binaries land under `build/<config>/extension/gdx/`.
 
 ## Documentation
 
